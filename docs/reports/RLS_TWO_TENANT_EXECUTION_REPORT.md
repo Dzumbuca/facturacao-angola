@@ -1,6 +1,6 @@
 # RLS Two-Tenant Execution Report (real PostgreSQL + RLS + role sem BYPASSRLS)
 
-- DB: postgresql://postgres:testpass@127.0.0.1:5437/mf_rls_staging (local 5437, independente; não Supabase produção; wms_staging 5436 não modificado)
+- DB: postgresql://postgres:<REDACTED>@127.0.0.1:5437/mf_rls_staging (local 5437, independente; não Supabase produção; wms_staging 5436 não modificado)
 - Role: mf_app_nobypass (NOBYPASSRLS, NOSUPERUSER)
 - Resultado: **19 passed / 0 failed**
 

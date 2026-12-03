@@ -48,7 +48,7 @@ Cobertura E2E: login NextAuth real, compras→receção parcial→total (PARCIAL
 docker ps | grep machine-wms-e2e-disposable
 
 # 1) Migrations + schema completo + seed
-DATABASE_URL=postgresql://postgres:***@127.0.0.1:5441/wms_e2e_disposable npx prisma migrate deploy
+DATABASE_URL=postgresql://postgres:<REDACTED>@127.0.0.1:5441/wms_e2e_disposable npx prisma migrate deploy
 DATABASE_URL=... npx prisma db push --skip-generate --accept-data-loss
 npm run test:e2e:seed
 
