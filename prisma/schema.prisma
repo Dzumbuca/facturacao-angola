@@ -1136,6 +1136,10 @@ model Invoice {
 
   customerId             String
 
+  customerName           String?
+
+  customerNif            String?
+
   number                 String
 
   type                   String          @default("FT")
