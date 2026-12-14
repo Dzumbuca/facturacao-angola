@@ -95,4 +95,15 @@ describe('POST /api/stock/returns', () => {
     expect(res.status).toBe(201);
     expect(registerPhysicalReturn).toHaveBeenCalledWith('t1', expect.objectContaining({ productId: 'p1', warehouseId: 'w1', quantity: 2, creditNoteId: 'nc1', createdByUserId: 'u1' }));
   });
+
+  it('FASE175: artigo sem controlo de stock → 400 (não 500)', async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { id: 'u1' } } as any);
+    vi.mocked(getSessionTenantId).mockReturnValue('t1');
+    vi.mocked(getSessionUserId).mockReturnValue('u1');
+    vi.mocked(registerPhysicalReturn).mockRejectedValue(new Error('Artigo sem controlo de stock'));
+    const res = await POST(new Request('http://x', {
+      method: 'POST', body: JSON.stringify({ productId: 'svc1', warehouseId: 'w1', quantity: 1 }),
+    }));
+    expect(res.status).toBe(400);
+  });
 });

@@ -105,6 +105,8 @@ export async function POST(req: Request) {
 
       const product = await tx.product.findFirst({ where: { id: productId, tenantId } });
       if (!product) throw new Error('NOT_FOUND');
+      // FASE 175: artigos sem controlo de stock (ex.: SERVICE) não movimentam stock.
+      if (!product.trackStock) throw new Error('UNTRACKED');
 
       const warehouse = await tx.warehouse.findFirst({ where: { id: warehouseId, tenantId, isActive: true } });
       if (!warehouse) throw new Error('WAREHOUSE_NOT_FOUND');
@@ -144,6 +146,7 @@ export async function POST(req: Request) {
     if (e?.message === 'NOT_FOUND') return NextResponse.json({ error: 'Produto não encontrado' }, { status: 404 });
     if (e?.message === 'WAREHOUSE_NOT_FOUND') return NextResponse.json({ error: 'Armazém não encontrado' }, { status: 404 });
     if (e?.message === 'INSUFFICIENT') return NextResponse.json({ error: 'Stock insuficiente' }, { status: 400 });
+    if (e?.message === 'UNTRACKED') return NextResponse.json({ error: 'Artigo sem controlo de stock' }, { status: 400 });
     return NextResponse.json({ error: 'Erro interno' }, { status: 500 });
   }
 }

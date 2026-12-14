@@ -32,6 +32,14 @@ export async function POST(req: Request) {
       const userId = getSessionUserId(session) || null;
       const adjustmentNumber = 'ADJ-' + Date.now().toString().slice(-8);
 
+      // FASE 175: validar TODOS os artigos antes de qualquer escrita — um lote
+      // com um artigo sem controlo de stock (ex.: SERVICE) é rejeitado por inteiro.
+      for (const it of items) {
+        const p = await tx.product.findFirst({ where: { id: it.productId, tenantId }, select: { id: true, trackStock: true } });
+        if (!p) throw new Error('NOT_FOUND');
+        if (!p.trackStock) throw new Error('UNTRACKED');
+      }
+
       // O modelo StockAdjustmentItem regista contagem física (systemQty/countedQty/difference),
       // por isso o ajuste é criado fechado e o stock é aplicado explicitamente abaixo.
       const adj = await tx.stockAdjustment.create({
@@ -106,6 +114,7 @@ export async function POST(req: Request) {
     if (e?.message === 'NOT_FOUND') return NextResponse.json({ error: 'Armazém/produto não encontrado' }, { status: 404 });
     if (e?.message === 'INSUFFICIENT') return NextResponse.json({ error: 'Stock insuficiente para ajuste' }, { status: 400 });
     if (e?.message === 'INVALID_QTY') return NextResponse.json({ error: 'Dados inválidos' }, { status: 400 });
+    if (e?.message === 'UNTRACKED') return NextResponse.json({ error: 'Artigo sem controlo de stock' }, { status: 400 });
     return NextResponse.json({ error: 'Erro interno' }, { status: 500 });
   }
 }

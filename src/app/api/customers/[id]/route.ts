@@ -25,6 +25,14 @@ export async function PATCH(request: NextRequest, { params }: Context) {
     if (name !== undefined && !name) {
       return NextResponse.json({ error: 'Nome do cliente é obrigatório' }, { status: 400 });
     }
+    if (body.customerType !== undefined && body.customerType !== null && body.customerType !== 'INDIVIDUAL' && body.customerType !== 'COMPANY') {
+      return NextResponse.json({ error: 'Tipo de cliente inválido' }, { status: 400 });
+    }
+    const customerType = body.customerType === undefined ? undefined : body.customerType === null ? null : body.customerType;
+    const phone = body.phone !== undefined ? optionalText(body.phone, 32) : undefined;
+    const representativeName = customerType === 'COMPANY'
+      ? (body.representativeName !== undefined ? optionalText(body.representativeName, 160) : undefined)
+      : customerType !== undefined ? null : undefined;
 
     const customer = await runWithTenant(tenantId, async (tx) => {
       const existing = await tx.customer.findFirst({ where: { id, tenantId }, select: { id: true } });
@@ -33,6 +41,9 @@ export async function PATCH(request: NextRequest, { params }: Context) {
         where: { id },
         data: {
           ...(name !== undefined ? { name } : {}),
+          ...(customerType !== undefined ? { customerType } : {}),
+          ...(phone !== undefined ? { phone: phone ?? null } : {}),
+          ...(representativeName !== undefined ? { representativeName: representativeName ?? null } : {}),
           ...(body.nif !== undefined ? { nif: optionalText(body.nif, 32) } : {}),
           ...(body.email !== undefined ? { email: optionalText(body.email, 254) } : {}),
           ...(body.address !== undefined ? { address: optionalText(body.address, 240) } : {}),

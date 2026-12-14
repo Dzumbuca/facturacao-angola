@@ -21,7 +21,7 @@ function mockMovementTx(overrides: any = {}) {
       findFirst: vi.fn().mockResolvedValue(null),
       create: vi.fn().mockImplementation(async (a) => ({ id: 'm1', ...a.data })),
     },
-    product: { findFirst: vi.fn().mockResolvedValue({ id: 'p', tenantId: 't1' }), update: vi.fn().mockResolvedValue({ id: 'p' }) },
+    product: { findFirst: vi.fn().mockResolvedValue({ id: 'p', tenantId: 't1', trackStock: true }), update: vi.fn().mockResolvedValue({ id: 'p' }) },
     warehouse: { findFirst: vi.fn().mockResolvedValue({ id: 'w', isActive: true }) },
     productWarehouseStock: {
       findFirst: vi.fn().mockResolvedValue(null),
@@ -123,6 +123,33 @@ describe('POST /api/stock/movements', () => {
     expect(body.prodUpdate.data.stock.increment).toBe(3);
     expect(body.created.data.quantitySigned).toBe(3);
     expect(body.created.data.idempotencyKey).toBe('k1');
+  });
+
+  it('FASE175: SERVICE (trackStock=false) rejeita IN/OUT com 400 e sem escrita', async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { id: 'u' } } as any);
+    vi.mocked(getSessionTenantId).mockReturnValue('t1');
+    vi.mocked(getSessionUserId).mockReturnValue('u');
+    const { tx } = mockMovementTx({ tx: { product: { findFirst: vi.fn().mockResolvedValue({ id: 'svc', tenantId: 't1', trackStock: false, articleType: 'SERVICE' }), update: vi.fn() } } });
+    vi.mocked(runWithTenant).mockImplementation(async (_t, fn) => fn(tx as any));
+    const resIn = await POST(mkReq({ productId: 'svc', warehouseId: 'w', type: 'IN', quantity: 3, reason: 'r' }));
+    expect(resIn.status).toBe(400);
+    const resOut = await POST(mkReq({ productId: 'svc', warehouseId: 'w', type: 'OUT', quantity: 1, reason: 'r' }));
+    expect(resOut.status).toBe(400);
+    expect(tx.stockMovement.create).not.toHaveBeenCalled();
+    expect(tx.product.update).not.toHaveBeenCalled();
+  });
+
+  it('FASE175: isolamento — produto de outro tenant (lookup tenant-scoped) → 404', async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { id: 'u' } } as any);
+    vi.mocked(getSessionTenantId).mockReturnValue('t1');
+    vi.mocked(getSessionUserId).mockReturnValue('u');
+    const findProd = vi.fn().mockResolvedValue(null);
+    const { tx } = mockMovementTx({ tx: { product: { findFirst: findProd, update: vi.fn() } } });
+    vi.mocked(runWithTenant).mockImplementation(async (_t, fn) => fn(tx as any));
+    const res = await POST(mkReq({ productId: 'p-other-tenant', warehouseId: 'w', type: 'IN', quantity: 1 }));
+    expect(res.status).toBe(404);
+    expect(findProd).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: 'p-other-tenant', tenantId: 't1' }) }));
+    expect(tx.stockMovement.create).not.toHaveBeenCalled();
   });
 
   it('OUT falha com stock insuficiente no armazem', async () => {

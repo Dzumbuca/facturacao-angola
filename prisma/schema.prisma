@@ -28,6 +28,22 @@ enum InvoiceType {
 
 }
 
+enum CustomerType {
+
+  INDIVIDUAL
+
+  COMPANY
+
+}
+
+enum ArticleType {
+
+  PRODUCT
+
+  SERVICE
+
+}
+
 
 
 
@@ -290,6 +306,12 @@ model Customer {
 
   name              String
 
+  customerType      CustomerType?
+
+  phone             String?
+
+  representativeName String?
+
   nif               String?
 
   address           String?
@@ -317,6 +339,8 @@ model Product {
   tenantId                    String
 
   name                        String
+
+  articleType                 ArticleType?
 
   description                 String?
 

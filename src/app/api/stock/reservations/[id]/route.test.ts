@@ -53,7 +53,7 @@ describe('PATCH /api/stock/reservations/[id]', () => {
     vi.mocked(getSessionTenantId).mockReturnValue('t1');
     vi.mocked(runWithTenant).mockImplementation(async (_t, fn) => fn({
       stockReservation: { findFirst: vi.fn().mockResolvedValue(resv({ productId: 'p-other' })) },
-      product: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      product: { findFirst: vi.fn().mockResolvedValue({ id: 'p-other', trackStock: true }), updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     } as any));
     expect((await PATCH(mkReq({ action: 'RELEASE' }), ctx)).status).toBe(404);
   });
@@ -73,7 +73,7 @@ describe('PATCH /api/stock/reservations/[id]', () => {
     const pwsUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
     vi.mocked(runWithTenant).mockImplementation(async (_t, fn) => fn({
       stockReservation: { findFirst: vi.fn().mockResolvedValue(resv()), updateMany: resvUpdateMany },
-      product: { updateMany: prodUpdateMany },
+      product: { findFirst: vi.fn().mockResolvedValue({ id: 'p1', trackStock: true }), updateMany: prodUpdateMany },
       productWarehouseStock: { updateMany: pwsUpdateMany },
     } as any));
     const response = await PATCH(mkReq({ action: 'RELEASE' }), ctx);
@@ -90,9 +90,23 @@ describe('PATCH /api/stock/reservations/[id]', () => {
     vi.mocked(getSessionTenantId).mockReturnValue('t1');
     vi.mocked(runWithTenant).mockImplementation(async (_t, fn) => fn({
       stockReservation: { findFirst: vi.fn().mockResolvedValue(resv()), updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
-      product: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      product: { findFirst: vi.fn().mockResolvedValue({ id: 'p1', trackStock: true }), updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       productWarehouseStock: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
     } as any));
     expect((await PATCH(mkReq({ action: 'EXPIRE' }), ctx)).status).toBe(400);
+  });
+
+  it('FASE175: reserva legada não-controlada — RELEASE limpa sem creditar stock', async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { id: 'u1' } } as any);
+    vi.mocked(getSessionTenantId).mockReturnValue('t1');
+    const prodUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+    vi.mocked(runWithTenant).mockImplementation(async (_t, fn) => fn({
+      stockReservation: { findFirst: vi.fn().mockResolvedValue(resv()), updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      product: { findFirst: vi.fn().mockResolvedValue({ id: 'p1', trackStock: false }), updateMany: prodUpdateMany },
+      productWarehouseStock: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    } as any));
+    const response = await PATCH(mkReq({ action: 'RELEASE' }), ctx);
+    expect(response.status).toBe(200);
+    expect(prodUpdateMany).not.toHaveBeenCalled();
   });
 });

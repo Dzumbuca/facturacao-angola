@@ -276,6 +276,8 @@ const issueInvoiceOnce = async (
       data: {
         tenantId: tenant.id,
         customerId: customer.id,
+        customerName: customer.name,
+        customerNif: customer.nif,
         number: invoiceNumber,
         type: 'FT',
         status: 'DRAFT',

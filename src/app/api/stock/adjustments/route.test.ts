@@ -33,7 +33,7 @@ describe('POST /api/stock/adjustments', () => {
         create: vi.fn().mockResolvedValue({ id: 'adj' }),
         findFirst: vi.fn().mockResolvedValue({ id: 'adj', status: 'CLOSED', items: [] }),
       },
-      product: { findFirst: vi.fn().mockResolvedValue({ id: 'p' }), updateMany: prodUpdate },
+      product: { findFirst: vi.fn().mockResolvedValue({ id: 'p', trackStock: true }), updateMany: prodUpdate },
       productWarehouseStock: {
         findFirst: vi.fn().mockResolvedValue(null),
         create: vi.fn().mockResolvedValue({ id: 'pws1', quantity: 0 }),
@@ -59,12 +59,63 @@ describe('POST /api/stock/adjustments', () => {
       $executeRaw: vi.fn().mockResolvedValue(1),
       warehouse: { findFirst: vi.fn().mockResolvedValue({ id: 'w' }) },
       stockAdjustment: { create: vi.fn().mockResolvedValue({ id: 'adj' }), findFirst: vi.fn() },
-      product: { findFirst: vi.fn().mockResolvedValue({ id: 'p' }), updateMany: vi.fn() },
+      product: { findFirst: vi.fn().mockResolvedValue({ id: 'p', trackStock: true }), updateMany: vi.fn() },
       productWarehouseStock: { findFirst: vi.fn().mockResolvedValue({ id: 'pws', quantity: 1 }) },
       stockAdjustmentItem: { create: vi.fn() },
       stockMovement: { create: vi.fn() },
     } as any));
     const res = await POST(mkReq({ warehouseId: 'w', reason: 'inv', items: [{ productId: 'p', quantity: 5, type: 'DECREASE' }] }));
     expect(res.status).toBe(400);
+  });
+
+  it('FASE175: SERVICE rejeitado com 400 e nenhuma escrita (validação prévia do lote)', async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { id: 'u' } } as any);
+    vi.mocked(getSessionTenantId).mockReturnValue('t1');
+    vi.mocked(getSessionUserId).mockReturnValue('u');
+    const adjCreate = vi.fn().mockResolvedValue({ id: 'adj' });
+    const moveCreate = vi.fn().mockResolvedValue({ id: 'm' });
+    vi.mocked(runWithTenant).mockImplementation(async (_t, fn) => fn({
+      $executeRaw: vi.fn().mockResolvedValue(1),
+      warehouse: { findFirst: vi.fn().mockResolvedValue({ id: 'w' }) },
+      stockAdjustment: { create: adjCreate, findFirst: vi.fn() },
+      product: { findFirst: vi.fn().mockResolvedValue({ id: 'svc', trackStock: false }), updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      productWarehouseStock: { findFirst: vi.fn().mockResolvedValue({ id: 'pws1', quantity: 0 }), update: vi.fn() },
+      stockAdjustmentItem: { create: vi.fn() },
+      stockMovement: { create: moveCreate },
+    } as any));
+    const res = await POST(mkReq({ warehouseId: 'w', reason: 'inv', items: [{ productId: 'svc', quantity: 3, type: 'INCREASE' }] }));
+    expect(res.status).toBe(400);
+    expect(adjCreate).not.toHaveBeenCalled();
+    expect(moveCreate).not.toHaveBeenCalled();
+  });
+
+  it('FASE175: lote misto PRODUCT+SERVICE rejeitado por inteiro', async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { id: 'u' } } as any);
+    vi.mocked(getSessionTenantId).mockReturnValue('t1');
+    vi.mocked(getSessionUserId).mockReturnValue('u');
+    const adjCreate = vi.fn().mockResolvedValue({ id: 'adj' });
+    const prodUpdate = vi.fn().mockResolvedValue({ count: 1 });
+    vi.mocked(runWithTenant).mockImplementation(async (_t, fn) => fn({
+      $executeRaw: vi.fn().mockResolvedValue(1),
+      warehouse: { findFirst: vi.fn().mockResolvedValue({ id: 'w' }) },
+      stockAdjustment: { create: adjCreate, findFirst: vi.fn() },
+      product: {
+        findFirst: vi.fn(async ({ where }: any) => ({ id: where.id, trackStock: where.id === 'p' })),
+        updateMany: prodUpdate,
+      },
+      productWarehouseStock: { findFirst: vi.fn().mockResolvedValue({ id: 'pws1', quantity: 0 }), update: vi.fn() },
+      stockAdjustmentItem: { create: vi.fn() },
+      stockMovement: { create: vi.fn() },
+    } as any));
+    const res = await POST(mkReq({
+      warehouseId: 'w', reason: 'inv',
+      items: [
+        { productId: 'p', quantity: 2, type: 'INCREASE' },
+        { productId: 'svc', quantity: 1, type: 'INCREASE' },
+      ],
+    }));
+    expect(res.status).toBe(400);
+    expect(adjCreate).not.toHaveBeenCalled();
+    expect(prodUpdate).not.toHaveBeenCalled();
   });
 });

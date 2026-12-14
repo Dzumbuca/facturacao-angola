@@ -19,12 +19,23 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
       if (action === 'RELEASE' || action === 'EXPIRE') {
         const status = action === 'RELEASE' ? 'RELEASED' : 'EXPIRED';
-        const prodUpd = await tx.product.updateMany({ where: { id: resv.productId, tenantId }, data: { stock: { increment: resv.quantity } } });
-        if (prodUpd.count === 0) throw new Error('NOT_FOUND');
-        if (resv.stockId) {
+        // FASE 175: reserva legada sobre artigo entretanto não controlado não
+        // volta a creditar stock — apenas limpa a reserva.
+        const product = await tx.product.findFirst({ where: { id: resv.productId, tenantId }, select: { id: true, trackStock: true } });
+        if (!product) throw new Error('NOT_FOUND');
+        if (product.trackStock) {
+          const prodUpd = await tx.product.updateMany({ where: { id: resv.productId, tenantId }, data: { stock: { increment: resv.quantity } } });
+          if (prodUpd.count === 0) throw new Error('NOT_FOUND');
+          if (resv.stockId) {
+            await tx.productWarehouseStock.updateMany({
+              where: { id: resv.stockId, tenantId },
+              data: { quantity: { increment: resv.quantity }, reservedQuantity: { decrement: Math.min(resv.quantity, Number.MAX_SAFE_INTEGER) } },
+            }).catch(() => null);
+          }
+        } else if (resv.stockId) {
           await tx.productWarehouseStock.updateMany({
             where: { id: resv.stockId, tenantId },
-            data: { quantity: { increment: resv.quantity }, reservedQuantity: { decrement: Math.min(resv.quantity, Number.MAX_SAFE_INTEGER) } },
+            data: { reservedQuantity: { decrement: Math.min(resv.quantity, Number.MAX_SAFE_INTEGER) } },
           }).catch(() => null);
         }
         const upd = await tx.stockReservation.updateMany({ where: { id, tenantId, status: 'ACTIVE' }, data: { status, releasedAt: now } });

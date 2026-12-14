@@ -14,7 +14,7 @@ function baseTx(over: any = {}) {
   return {
     $executeRaw: vi.fn().mockResolvedValue(1),
     product: {
-      findFirst: vi.fn().mockResolvedValue({ id: 'p1' }),
+      findFirst: vi.fn().mockResolvedValue({ id: 'p1', trackStock: true }),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       ...(over.product || {}),
     },
@@ -76,7 +76,7 @@ describe('POST /api/stock/reservations', () => {
     vi.mocked(getSessionUserId).mockReturnValue('u1');
     vi.mocked(runWithTenant).mockImplementation(async (_t, fn) => fn(baseTx({
       productWarehouseStock: { findFirst: vi.fn().mockResolvedValue({ id: 's1' }), updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
-      product: { findFirst: vi.fn().mockResolvedValue({ id: 'p1' }), updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      product: { findFirst: vi.fn().mockResolvedValue({ id: 'p1', trackStock: true }), updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     }) as any));
     expect((await POST(mkReq({ productId: 'p1', warehouseId: 'w1', quantity: 5 }))).status).toBe(400);
   });
@@ -90,7 +90,7 @@ describe('POST /api/stock/reservations', () => {
     const resCreate = vi.fn().mockResolvedValue({ id: 'r1', stockId: 's1', status: 'ACTIVE' });
     vi.mocked(runWithTenant).mockImplementation(async (_t, fn) => fn(baseTx({
       productWarehouseStock: { findFirst: vi.fn().mockResolvedValue({ id: 's1' }), updateMany: pwsUpdateMany },
-      product: { findFirst: vi.fn().mockResolvedValue({ id: 'p1' }), updateMany: prodUpdateMany },
+      product: { findFirst: vi.fn().mockResolvedValue({ id: 'p1', trackStock: true }), updateMany: prodUpdateMany },
       stockReservation: { create: resCreate },
     }) as any));
     const res = await POST(mkReq({ productId: 'p1', warehouseId: 'w1', quantity: 2, orderReference: 'ORD-1' }));
@@ -113,7 +113,7 @@ describe('POST /api/stock/reservations', () => {
     const resCreate = vi.fn().mockResolvedValue({ id: 'r1', stockId: 's-new', status: 'ACTIVE' });
     vi.mocked(runWithTenant).mockImplementation(async (_t, fn) => fn(baseTx({
       productWarehouseStock: { findFirst: pwsFindFirst, create: pwsCreate, updateMany: pwsUpdateMany, update: vi.fn(), findUnique: vi.fn() },
-      product: { findFirst: vi.fn().mockResolvedValue({ id: 'p1' }), updateMany: prodUpdateMany },
+      product: { findFirst: vi.fn().mockResolvedValue({ id: 'p1', trackStock: true }), updateMany: prodUpdateMany },
       stockReservation: { create: resCreate },
     }) as any));
     const res = await POST(mkReq({ productId: 'p1', warehouseId: 'w1', quantity: 1 }));
@@ -121,5 +121,19 @@ describe('POST /api/stock/reservations', () => {
     expect(pwsCreate).toHaveBeenCalled();
     expect(prodUpdateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'p1', tenantId: 't1', stock: { gte: 1 } } }));
     expect(resCreate.mock.calls[0][0].data.stockId).toBe('s-new');
+  });
+
+  it('FASE175: SERVICE (trackStock=false) rejeita reserva com 400, sem criar', async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { id: 'u1' } } as any);
+    vi.mocked(getSessionTenantId).mockReturnValue('t1');
+    vi.mocked(getSessionUserId).mockReturnValue('u1');
+    const resCreate = vi.fn().mockResolvedValue({ id: 'r1' });
+    vi.mocked(runWithTenant).mockImplementation(async (_t, fn) => fn(baseTx({
+      product: { findFirst: vi.fn().mockResolvedValue({ id: 'svc1', trackStock: false, articleType: 'SERVICE' }), updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      stockReservation: { create: resCreate },
+    }) as any));
+    const res = await POST(mkReq({ productId: 'svc1', warehouseId: 'w1', quantity: 1 }));
+    expect(res.status).toBe(400);
+    expect(resCreate).not.toHaveBeenCalled();
   });
 });

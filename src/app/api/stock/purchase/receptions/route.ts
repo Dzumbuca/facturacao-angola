@@ -47,8 +47,10 @@ export async function POST(req: Request) {
         if (!poi) throw new Error('INVALID_ITEM');
         const remaining = Number(poi.quantity) - Number(poi.receivedQty || 0);
         if (qty > remaining + 1e-9) throw new Error('INVALID_QTY');
-        const prod = await tx.product.findFirst({ where: { id: it.productId, tenantId }, select: { id: true } });
+        const prod = await tx.product.findFirst({ where: { id: it.productId, tenantId }, select: { id: true, trackStock: true } });
         if (!prod) throw new Error('NOT_FOUND');
+        // FASE 175: recepção nunca credita stock em artigos sem controlo (ex.: SERVICE).
+        if (!prod.trackStock) throw new Error('UNTRACKED');
         if (it.lotId) {
           const lot = await tx.stockLot.findFirst({ where: { id: it.lotId, tenantId, productId: it.productId }, select: { id: true } });
           if (!lot) throw new Error('NOT_FOUND');
@@ -120,6 +122,7 @@ export async function POST(req: Request) {
     if (e?.message === 'NOT_FOUND') return NextResponse.json({ error: 'Encomenda/armazém não encontrado' }, { status: 404 });
     if (e?.message === 'ALREADY_RECEIVED') return NextResponse.json({ error: 'Encomenda já recebida/cancelada' }, { status: 409 });
     if (e?.message === 'INVALID_QTY' || e?.message === 'INVALID_ITEM') return NextResponse.json({ error: 'Dados inválidos' }, { status: 400 });
+    if (e?.message === 'UNTRACKED') return NextResponse.json({ error: 'Artigo sem controlo de stock' }, { status: 400 });
     return NextResponse.json({ error: 'Erro interno' }, { status: 500 });
   }
 }

@@ -69,10 +69,15 @@ export async function decrementStockForInvoice(
   for (const movement of stockMovements) {
     const product = await tx.product.findFirst({
       where: { id: movement.productId, tenantId },
-      select: { id: true, stock: true },
+      select: { id: true, stock: true, trackStock: true },
     });
     if (!product) {
       throw new Error('Produto ' + movement.productId + ' nao encontrado');
+    }
+    // FASE 173 F4 (defesa em profundidade): artigos sem controlo de stock nunca
+    // movimentam stock, mesmo que um caller se esqueça de os filtrar antes.
+    if (!product.trackStock) {
+      continue;
     }
 
     const stocks = await tx.productWarehouseStock.findMany({
@@ -136,9 +141,11 @@ export async function restoreStockForCancelledInvoice(
 
     const product = await tx.product.findFirst({
       where: { id: item.productId, tenantId },
-      select: { id: true },
+      select: { id: true, trackStock: true },
     });
     if (!product) throw new Error('Produto nao encontrado');
+    // FASE 175: espelha decrementStockForInvoice — nunca credita stock em artigos não controlados.
+    if (!product.trackStock) continue;
 
     await upsertProductWarehouseStock(tx, { tenantId, productId: item.productId, warehouseId, lotId: null }, { quantity: item.quantity });
 
@@ -185,6 +192,9 @@ export async function registerStockEntry(
 
     const product = await tx.product.findFirst({ where: { id: productId, tenantId } });
     if (!product) throw new Error('Produto nao encontrado');
+    // FASE 175: entradas por compra e devoluções físicas nunca creditam stock
+    // em artigos sem controlo (ex.: SERVICE). Validado dentro da transacção.
+    if (!product.trackStock) throw new Error('Artigo sem controlo de stock');
     const warehouse = await tx.warehouse.findFirst({ where: { id: warehouseId, tenantId, isActive: true } });
     if (!warehouse) throw new Error('Armazem nao encontrado');
     const lotId = opts?.lotId ?? null;

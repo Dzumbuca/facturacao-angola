@@ -42,8 +42,10 @@ export async function POST(req: Request) {
       if (!fromWh || !toWh) throw new Error('WAREHOUSE_NOT_FOUND');
       const productIds = Array.from(new Set(items.map((it: any) => it.productId).filter(Boolean))) as string[];
       if (productIds.length === 0) throw new Error('PRODUCT_NOT_FOUND');
-      const found = await tx.product.findMany({ where: { tenantId, id: { in: productIds } }, select: { id: true } });
+      const found = await tx.product.findMany({ where: { tenantId, id: { in: productIds } }, select: { id: true, trackStock: true } });
       if (found.length !== productIds.length) throw new Error('PRODUCT_NOT_FOUND');
+      // FASE 175: transferências só para artigos com controlo de stock.
+      if (found.some((p: any) => !p.trackStock)) throw new Error('UNTRACKED');
       const reference = 'TRF-' + Date.now().toString().slice(-8);
       return tx.stockTransfer.create({
         data: {
@@ -70,6 +72,7 @@ export async function POST(req: Request) {
   } catch (e: any) {
     if (e?.message === 'WAREHOUSE_NOT_FOUND') return NextResponse.json({ error: 'Armazém não encontrado' }, { status: 404 });
     if (e?.message === 'PRODUCT_NOT_FOUND') return NextResponse.json({ error: 'Produto não encontrado' }, { status: 404 });
+    if (e?.message === 'UNTRACKED') return NextResponse.json({ error: 'Artigo sem controlo de stock' }, { status: 400 });
     return NextResponse.json({ error: 'Erro interno' }, { status: 500 });
   }
 }

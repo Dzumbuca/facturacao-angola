@@ -35,8 +35,17 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       const transfer = await tx.stockTransfer.findFirst({ where: { id, tenantId }, include: { items: true } });
       if (!transfer) throw new Error('NOT_FOUND');
       const userId = getSessionUserId(session) || null;
+      // FASE 175: DISPATCH/RECEIVE validam (dentro da transacção) que todos os
+      // artigos da transferência têm controlo de stock — protege também
+      // transferências PENDING legadas criadas antes da guarda.
+      const assertAllTracked = async () => {
+        const ids = Array.from(new Set(transfer.items.map((it: any) => it.productId))) as string[];
+        const prods = await tx.product.findMany({ where: { tenantId, id: { in: ids } }, select: { id: true, trackStock: true } });
+        if (prods.length !== ids.length || prods.some((p: any) => !p.trackStock)) throw new Error('UNTRACKED');
+      };
       if (action === 'DISPATCH') {
         if (transfer.status !== 'PENDING') throw new Error('INVALID_ACTION');
+        await assertAllTracked();
         for (const it of transfer.items) {
           const qty = Number(it.quantity);
           const lotId = (it as any).lotId || null;
@@ -52,6 +61,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       }
       if (action === 'RECEIVE') {
         if (transfer.status !== 'IN_TRANSIT') throw new Error('INVALID_ACTION');
+        await assertAllTracked();
         const reception = await tx.stockTransferReception.create({
           data: {
             tenantId, transferId: transfer.id, warehouseId: transfer.toWarehouseId,
@@ -91,6 +101,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (e?.message === 'NOT_FOUND') return NextResponse.json({ error: 'Transferência não encontrada' }, { status: 404 });
     if (e?.message === 'INSUFFICIENT') return NextResponse.json({ error: 'Stock insuficiente na origem' }, { status: 400 });
     if (e?.message === 'INVALID_ACTION') return NextResponse.json({ error: 'Ação inválida' }, { status: 400 });
+    if (e?.message === 'UNTRACKED') return NextResponse.json({ error: 'Artigo sem controlo de stock' }, { status: 400 });
     return NextResponse.json({ error: 'Erro interno' }, { status: 500 });
   }
 }

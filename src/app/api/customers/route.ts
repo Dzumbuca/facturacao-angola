@@ -20,10 +20,18 @@ export async function POST(req: Request) {
     const access = await getTenantWriteAccess();
     if (!access.ok) return NextResponse.json(access.body, { status: access.status });
     const { tenantId, userId } = access.access;
-    const { name, nif, address, email } = await req.json();
+    const { name, nif, address, email, customerType, phone, representativeName } = await req.json();
     if (typeof name !== 'string' || !name.trim()) {
       return NextResponse.json({ error: 'Nome do cliente é obrigatório' }, { status: 400 });
     }
+    if (customerType !== undefined && customerType !== null && customerType !== 'INDIVIDUAL' && customerType !== 'COMPANY') {
+      return NextResponse.json({ error: 'Tipo de cliente inválido' }, { status: 400 });
+    }
+    const normalizedType = customerType === 'COMPANY' ? 'COMPANY' : customerType === 'INDIVIDUAL' ? 'INDIVIDUAL' : null;
+    const normalizedPhone = typeof phone === 'string' && phone.trim() ? phone.trim().slice(0, 32) : null;
+    const normalizedRepresentative = normalizedType === 'COMPANY' && typeof representativeName === 'string' && representativeName.trim()
+      ? representativeName.trim().slice(0, 160)
+      : null;
 
     const result = await runWithTenant(tenantId, async (tx) => {
       // Serializa a criação por tenant para não ultrapassar o limite em corrida.
@@ -35,6 +43,9 @@ export async function POST(req: Request) {
         data: {
           tenantId,
           name: name.trim(),
+          customerType: normalizedType,
+          phone: normalizedPhone,
+          representativeName: normalizedRepresentative,
           nif,
           address,
           email,

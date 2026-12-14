@@ -31,10 +31,12 @@ export async function POST(req: Request) {
   try {
     const reservation = await runWithTenant(tenantId, async (tx) => {
       const [product, warehouse] = await Promise.all([
-        tx.product.findFirst({ where: { id: productId, tenantId }, select: { id: true } }),
+        tx.product.findFirst({ where: { id: productId, tenantId }, select: { id: true, trackStock: true } }),
         tx.warehouse.findFirst({ where: { id: warehouseId, tenantId, isActive: true }, select: { id: true } }),
       ]);
       if (!product || !warehouse) throw new Error('NOT_FOUND');
+      // FASE 175: serviços não geram reservas de stock.
+      if (!product.trackStock) throw new Error('UNTRACKED');
       const qty = Number(quantity);
       if (!Number.isFinite(qty) || qty <= 0) throw new Error('INVALID_QTY');
 
@@ -81,6 +83,7 @@ export async function POST(req: Request) {
     if (e?.message === 'NOT_FOUND') return NextResponse.json({ error: 'Produto/armazém não encontrado' }, { status: 404 });
     if (e?.message === 'INSUFFICIENT') return NextResponse.json({ error: 'Stock insuficiente' }, { status: 400 });
     if (e?.message === 'INVALID_QTY') return NextResponse.json({ error: 'Dados inválidos' }, { status: 400 });
+    if (e?.message === 'UNTRACKED') return NextResponse.json({ error: 'Artigo sem controlo de stock' }, { status: 400 });
     return NextResponse.json({ error: 'Erro interno' }, { status: 500 });
   }
 }

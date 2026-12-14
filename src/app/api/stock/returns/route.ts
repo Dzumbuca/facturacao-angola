@@ -98,6 +98,7 @@ export async function POST(req: Request) {
   } catch (e: any) {
     if (e?.message === 'Produto nao encontrado') return NextResponse.json({ error: 'Produto não encontrado' }, { status: 404 });
     if (e?.message === 'Armazem nao encontrado') return NextResponse.json({ error: 'Armazém não encontrado' }, { status: 404 });
+    if (e?.message === 'Artigo sem controlo de stock') return NextResponse.json({ error: 'Artigo sem controlo de stock' }, { status: 400 });
     return NextResponse.json({ error: 'Erro interno' }, { status: 500 });
   }
 }

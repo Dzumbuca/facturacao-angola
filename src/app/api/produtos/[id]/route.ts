@@ -19,6 +19,10 @@ export async function PATCH(request: NextRequest, { params }: Context) {
     if (nome !== undefined && !nome) {
       return NextResponse.json({ error: 'Nome do produto é obrigatório' }, { status: 400 });
     }
+    if (body.articleType !== undefined && body.articleType !== null && body.articleType !== 'PRODUCT' && body.articleType !== 'SERVICE') {
+      return NextResponse.json({ error: 'Tipo de artigo inválido' }, { status: 400 });
+    }
+    const isService = body.articleType === 'SERVICE';
     const preco = body.preco !== undefined ? Number(body.preco) : undefined;
     if (preco !== undefined && (!Number.isFinite(preco) || preco < 0)) {
       return NextResponse.json({ error: 'Preço inválido' }, { status: 400 });
@@ -47,8 +51,8 @@ export async function PATCH(request: NextRequest, { params }: Context) {
     const description = typeof body.description === 'string' ? body.description.trim().slice(0, 500) || null : undefined;
     const imageUrl = typeof body.imageUrl === 'string' ? body.imageUrl.trim().slice(0, 500) || null : undefined;
 
-    // Catálogo gratuito não altera stock: exige módulo WMS.
-    if (stock !== undefined || minStock !== undefined) {
+    // Catálogo gratuito não altera stock: exige módulo WMS. Serviços nunca gerem stock.
+    if (!isService && (stock !== undefined || minStock !== undefined)) {
       const wmsEnabled = await isApplicationEnabled(tenantId, 'wms');
       if (!wmsEnabled) {
         return NextResponse.json(
@@ -65,7 +69,8 @@ export async function PATCH(request: NextRequest, { params }: Context) {
         const clash = await tx.product.findFirst({ where: { tenantId, codigo, id: { not: id } }, select: { id: true } });
         if (clash) return { code: 'SKU_DUPLICADO' };
       }
-      if (barcode !== undefined && barcode !== null) {
+      // Serviços não têm código de barras: a transição limpa-o, pelo que o choque não se aplica.
+      if (!isService && barcode !== undefined && barcode !== null) {
         const clash = await tx.product.findFirst({ where: { tenantId, barcode, id: { not: id } }, select: { id: true } });
         if (clash) return { code: 'BARCODE_DUPLICADO' };
       }
@@ -73,19 +78,22 @@ export async function PATCH(request: NextRequest, { params }: Context) {
         where: { id },
         data: {
           ...(nome !== undefined ? { name: nome } : {}),
+          ...(body.articleType !== undefined ? { articleType: body.articleType } : {}),
+          // FASE 173 F1: ao passar a SERVICE limpa também os campos exclusivos de produto.
+          ...(isService ? { stock: 0, minStock: 0, trackStock: false, purchasePrice: null, barcode: null, marca: null, modelo: null } : {}),
           ...(preco !== undefined ? { price: preco } : {}),
-          ...(stock !== undefined ? { stock, trackStock: stock > 0 } : {}),
-          ...(minStock !== undefined ? { minStock } : {}),
+          ...(!isService && stock !== undefined ? { stock, trackStock: stock > 0 } : {}),
+          ...(!isService && minStock !== undefined ? { minStock } : {}),
           ...(codigo !== undefined ? { codigo: codigo || null } : {}),
           ...(categoria !== undefined ? { categoria } : {}),
           ...(subcategoria !== undefined ? { subcategoria } : {}),
-          ...(marca !== undefined ? { marca } : {}),
-          ...(modelo !== undefined ? { modelo } : {}),
+          ...(!isService && marca !== undefined ? { marca } : {}),
+          ...(!isService && modelo !== undefined ? { modelo } : {}),
           ...(unidade !== undefined ? { unidade } : {}),
-          ...(purchasePrice !== undefined ? { purchasePrice } : {}),
+          ...(!isService && purchasePrice !== undefined ? { purchasePrice } : {}),
           ...(description !== undefined ? { description } : {}),
           ...(imageUrl !== undefined ? { imageUrl } : {}),
-          ...(barcode !== undefined ? { barcode } : {}),
+          ...(!isService && barcode !== undefined ? { barcode } : {}),
         },
       });
     }, { userId });

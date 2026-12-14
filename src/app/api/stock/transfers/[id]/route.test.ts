@@ -28,13 +28,34 @@ describe('PATCH /api/stock/transfers/[id]', () => {
         update: vi.fn().mockResolvedValue({ id: 'tr1', status: 'IN_TRANSIT' }),
       },
       productWarehouseStock: { findFirst: vi.fn().mockResolvedValue({ id: 'pws', quantity: 5 }), update: pwsUpdate },
-      product: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      product: { findMany: vi.fn().mockResolvedValue([{ id: 'p', trackStock: true }]), updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       stockMovement: { create: moveCreate },
     } as any));
     const res = await PATCH(mkReq({ action: 'DISPATCH' }), ctx);
     expect(res.status).toBe(200);
     expect(pwsUpdate.mock.calls[0][0].data.quantity.decrement).toBe(2);
     expect(moveCreate.mock.calls[0][0].data.type).toBe('OUT');
+  });
+
+  it('FASE175: DISPATCH legado com SERVICE rejeitado com 400, sem movimento', async () => {
+    vi.mocked(auth).mockResolvedValue({} as any);
+    vi.mocked(getSessionTenantId).mockReturnValue('t1');
+    vi.mocked(getSessionUserId).mockReturnValue('u');
+    const moveCreate = vi.fn().mockResolvedValue({});
+    const trUpdate = vi.fn().mockResolvedValue({ id: 'tr1', status: 'IN_TRANSIT' });
+    vi.mocked(runWithTenant).mockImplementation(async (_t, fn) => fn({
+      stockTransfer: {
+        findFirst: vi.fn().mockResolvedValue({ id: 'tr1', status: 'PENDING', fromWarehouseId: 'wa', toWarehouseId: 'wb', reference: 'TRF', items: [{ id: 'it1', productId: 'svc', quantity: 2, lotId: null }] }),
+        update: trUpdate,
+      },
+      productWarehouseStock: { findFirst: vi.fn().mockResolvedValue({ id: 'pws', quantity: 5 }), update: vi.fn() },
+      product: { findMany: vi.fn().mockResolvedValue([{ id: 'svc', trackStock: false }]), updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      stockMovement: { create: moveCreate },
+    } as any));
+    const res = await PATCH(mkReq({ action: 'DISPATCH' }), ctx);
+    expect(res.status).toBe(400);
+    expect(moveCreate).not.toHaveBeenCalled();
+    expect(trUpdate).not.toHaveBeenCalled();
   });
 
   it('acao invalida retorna 400', async () => {

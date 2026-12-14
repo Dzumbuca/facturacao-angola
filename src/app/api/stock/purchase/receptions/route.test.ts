@@ -79,7 +79,7 @@ describe('POST /api/stock/purchase/receptions', () => {
     vi.mocked(runWithTenant).mockImplementation(async (_t, fn) => fn({
       purchaseOrder: { findFirst: vi.fn().mockResolvedValue({ id: 'po1', tenantId: 't1', status: 'PENDING', items: [{ id: 'poi1', productId: 'p1', quantity: 5, receivedQty: 0 }] }) },
       warehouse: { findFirst: vi.fn().mockResolvedValue({ id: 'w1' }) },
-      product: { findFirst: vi.fn().mockResolvedValue({ id: 'p1' }) },
+      product: { findFirst: vi.fn().mockResolvedValue({ id: 'p1', trackStock: true }) },
       stockLot: { findFirst: vi.fn().mockResolvedValue(null) },
     } as any));
     const res = await POST(mkReq({ purchaseOrderId: 'po1', warehouseId: 'w1', items: [{ ...baseItem, lotId: 'lot-other' }] }));
@@ -133,7 +133,7 @@ describe('POST /api/stock/purchase/receptions', () => {
         update: poUpdate,
       },
       warehouse: { findFirst: vi.fn().mockResolvedValue({ id: 'w1' }) },
-      product: { findFirst: vi.fn().mockResolvedValue({ id: 'p1' }), updateMany: productUpdateMany },
+      product: { findFirst: vi.fn().mockResolvedValue({ id: 'p1', trackStock: true }), updateMany: productUpdateMany },
       purchaseOrderItem: {
         updateMany: poiUpdateMany,
         findMany: vi.fn().mockResolvedValue([{ quantity: 5, receivedQty: 2 }]),
@@ -149,5 +149,26 @@ describe('POST /api/stock/purchase/receptions', () => {
     expect(movementCreate.mock.calls[0][0].data.purchaseReceptionId).toBe('rec1');
     expect(poUpdate).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'po1', tenantId: 't1' }, data: { status: 'PARCIAL', receivedAt: null } }));
     expect(pws.productWarehouseStock.create).toHaveBeenCalled();
+  });
+
+  it('FASE175: recepção de SERVICE rejeitada com 400 e sem escrita', async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { id: 'u1' } } as any);
+    vi.mocked(getSessionTenantId).mockReturnValue('t1');
+    vi.mocked(getSessionUserId).mockReturnValue('u1');
+    const recCreate = vi.fn().mockResolvedValue({ id: 'rec1' });
+    const moveCreate = vi.fn().mockResolvedValue({ id: 'm1' });
+    const prodUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+    vi.mocked(runWithTenant).mockImplementation(async (_t, fn) => fn({
+      purchaseOrder: { findFirst: vi.fn().mockResolvedValue({ id: 'po1', tenantId: 't1', status: 'PENDING', items: [{ id: 'poi1', productId: 'svc1', quantity: 5, receivedQty: 0 }] }) },
+      warehouse: { findFirst: vi.fn().mockResolvedValue({ id: 'w1' }) },
+      product: { findFirst: vi.fn().mockResolvedValue({ id: 'svc1', trackStock: false }), updateMany: prodUpdateMany },
+      purchaseReception: { create: recCreate },
+      stockMovement: { create: moveCreate },
+    } as any));
+    const res = await POST(mkReq({ purchaseOrderId: 'po1', warehouseId: 'w1', items: [{ purchaseOrderItemId: 'poi1', productId: 'svc1', quantity: 2 }] }));
+    expect(res.status).toBe(400);
+    expect(recCreate).not.toHaveBeenCalled();
+    expect(prodUpdateMany).not.toHaveBeenCalled();
+    expect(moveCreate).not.toHaveBeenCalled();
   });
 });

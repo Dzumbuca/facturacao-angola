@@ -36,16 +36,21 @@ export async function POST(req: Request) {
     const body = await req.json();
     const {
       codigo, nome, preco, stock, minStock, categoria, subcategoria, marca, modelo, unidade,
-      purchasePrice, barcode, description, imageUrl,
+      purchasePrice, barcode, description, imageUrl, articleType,
     } = body;
 
     if (typeof nome !== 'string' || !nome.trim() || !Number.isFinite(Number(preco)) || Number(preco) < 0) {
       return NextResponse.json({ error: 'Nome e preço válidos são obrigatórios' }, { status: 400 });
     }
+    if (articleType !== undefined && articleType !== null && articleType !== 'PRODUCT' && articleType !== 'SERVICE') {
+      return NextResponse.json({ error: 'Tipo de artigo inválido' }, { status: 400 });
+    }
+    const isService = articleType === 'SERVICE';
 
     // Catálogo gratuito não gere stock: stock/minStock exigem o módulo WMS.
-    const stockInput = stock !== undefined && stock !== null && stock !== '';
-    const minStockInput = minStock !== undefined && minStock !== null && minStock !== '';
+    // Serviços nunca gerem stock (ignora stock/minStock enviados).
+    const stockInput = !isService && stock !== undefined && stock !== null && stock !== '';
+    const minStockInput = !isService && minStock !== undefined && minStock !== null && minStock !== '';
     const wmsEnabled = stockInput || minStockInput ? await isApplicationEnabled(tenantId, 'wms') : false;
     if ((stockInput || minStockInput) && !wmsEnabled) {
       return NextResponse.json(
@@ -54,7 +59,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const purchaseValue = purchasePrice === '' || purchasePrice === undefined || purchasePrice === null
+    const purchaseValue = isService || purchasePrice === '' || purchasePrice === undefined || purchasePrice === null
       ? null
       : Number(purchasePrice);
     if (purchaseValue !== null && (!Number.isFinite(purchaseValue) || purchaseValue < 0)) {
@@ -62,7 +67,8 @@ export async function POST(req: Request) {
     }
 
     const sku = normalizeOptional(codigo) ?? generateSku();
-    const barcodeValue = normalizeOptional(barcode);
+    // FASE 173 F1: serviços não guardam campos exclusivos de produto.
+    const barcodeValue = isService ? null : normalizeOptional(barcode);
     const categoriaValue = normalizeOptional(categoria) ?? 'GERAL';
 
     const result = await runWithTenant(tenantId, async (tx) => {
@@ -83,6 +89,7 @@ export async function POST(req: Request) {
         data: {
           tenantId,
           name: nome.trim(),
+          articleType: isService ? 'SERVICE' : articleType === 'PRODUCT' ? 'PRODUCT' : null,
           codigo: sku,
           barcode: barcodeValue,
           price: Number(preco),
@@ -92,8 +99,8 @@ export async function POST(req: Request) {
           trackStock: wmsEnabled && Number(stock) > 0,
           categoria: categoriaValue,
           subcategoria: normalizeOptional(subcategoria),
-          marca: normalizeOptional(marca),
-          modelo: normalizeOptional(modelo),
+          marca: isService ? null : normalizeOptional(marca),
+          modelo: isService ? null : normalizeOptional(modelo),
           unidade: normalizeOptional(unidade) ?? 'un',
           description: normalizeOptional(description),
           imageUrl: normalizeOptional(imageUrl),
