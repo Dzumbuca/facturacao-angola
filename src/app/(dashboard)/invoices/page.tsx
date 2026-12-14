@@ -3,6 +3,7 @@ import { auth } from '@/lib/auth';
 import { getSessionTenantId } from '@/lib/session';
 import { prisma } from '@/lib/prisma';
 import { getInvoiceState } from '@/lib/invoice-state';
+import { verifyInvoiceIntegrity } from '@/lib/invoice-verify';
 import type { InvoiceDisplayState } from '@/lib/invoice-state';
 import { InvoicesTabs } from './invoices-tabs';
 import { getInvoiceQuota } from '@/lib/invoice-quota';
@@ -14,13 +15,59 @@ export default async function InvoicesPage({ searchParams }: Props) {
   if (!tenantId) return <p>Empresa não configurada.</p>;
   const query = await searchParams;
   const [invoices, drafts] = await Promise.all([
-    prisma.invoice.findMany({ where: { tenantId }, orderBy: { issuedAt: 'desc' }, take: 250, include: { customer: true, payments: { select: { amount: true, status: true } } } }),
+    prisma.invoice.findMany({ where: { tenantId }, orderBy: { issuedAt: 'desc' }, take: 250, include: { customer: true, items: true, payments: { select: { amount: true, status: true } } } }),
     prisma.invoiceDraft.findMany({ where: { tenantId, status: 'DRAFT' }, orderBy: { updatedAt: 'desc' } }),
   ]);
-  const rows: { invoice: any; state: InvoiceDisplayState }[] = (invoices as any[]).map((invoice: any) => ({ invoice, state: getInvoiceState(invoice, invoice.payments.filter((payment: any) => payment.status === 'CONFIRMED').reduce((sum: number, payment: any) => sum + Number(payment.amount), 0)) }));
+  const rows: { invoice: any; state: InvoiceDisplayState; cryptoVerification: string }[] = (invoices as any[]).map((invoice: any) => {
+    const verification = verifyInvoiceIntegrity({
+      id: invoice.id,
+      number: invoice.number,
+      type: invoice.type,
+      status: invoice.status,
+      seriesCode: invoice.seriesCode,
+      documentType: invoice.documentType,
+      year: invoice.year,
+      tenantId: invoice.tenantId,
+      customerId: invoice.customerId,
+      customerName: invoice.customerName ?? invoice.customer?.name,
+      customerNif: invoice.customerNif ?? invoice.customer?.nif,
+      currency: invoice.currency,
+      subTotal: Number(invoice.subTotal ?? 0),
+      taxTotal: Number(invoice.taxTotal ?? 0),
+      total: Number(invoice.total ?? 0),
+      discountAmount: invoice.discountAmount ? Number(invoice.discountAmount) : null,
+      discountType: invoice.discountType,
+      discountValue: invoice.discountValue ? Number(invoice.discountValue) : null,
+      observations: invoice.observations,
+      applyVat: invoice.applyVat,
+      includeCompanyProfile: invoice.includeCompanyProfile,
+      companyProfileSnapshot: invoice.companyProfileSnapshot,
+      companyLogoId: invoice.companyLogoId,
+      hash: invoice.hash,
+      previousHash: invoice.previousHash,
+      signature: invoice.signature,
+      hashVersion: invoice.hashVersion,
+      chainSequence: invoice.chainSequence,
+      issuedAt: invoice.issuedAt,
+      items: invoice.items.map((item: any) => ({
+        position: item.position,
+        description: item.description,
+        productId: item.productId,
+        quantity: Number(item.quantity),
+        unitPrice: Number(item.unitPrice),
+        taxRate: Number(item.taxRate),
+        total: Number(item.total),
+      })),
+    });
+    return {
+      invoice,
+      state: getInvoiceState(invoice, invoice.payments.filter((payment: any) => payment.status === 'CONFIRMED').reduce((sum: number, payment: any) => sum + Number(payment.amount), 0)),
+      cryptoVerification: verification.status,
+    };
+  });
   const filtered = query.state ? rows.filter((row: { state: InvoiceDisplayState }) => row.state === query.state) : rows;
 
-  const issuedRows = filtered.map(({ invoice, state }: { invoice: any; state: InvoiceDisplayState }) => ({
+  const issuedRows = filtered.map(({ invoice, state, cryptoVerification }: { invoice: any; state: InvoiceDisplayState; cryptoVerification: string }) => ({
     id: invoice.id as string,
     number: invoice.number as string,
     type: invoice.type as string,
@@ -29,6 +76,7 @@ export default async function InvoicesPage({ searchParams }: Props) {
     dueAtISO: invoice.dueAt ? invoice.dueAt.toISOString() as string : null,
     total: Number(invoice.total),
     state,
+    cryptoVerification,
   }));
   const draftRows = (drafts as any[]).map((draft: any) => ({
     id: draft.id as string,
