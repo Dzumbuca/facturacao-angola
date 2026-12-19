@@ -8,6 +8,15 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const access = await getTenantReadAccess();
     if (!access.ok) return NextResponse.json(access.body, { status: access.status });
+    // SAF-T Angola desactivado até validação do formato (DE 317/20, SAFT-AO1.01_01).
+    // Não bloqueia o deploy selectivo: facturação, assinatura RSA, PDF e partilha
+    // pública continuam disponíveis independentemente desta flag.
+    if (process.env.MF_SAFT_ENABLED !== 'true') {
+      return NextResponse.json(
+        { error: 'Exportação SAF-T temporariamente desactivada.' },
+        { status: 503 },
+      );
+    }
     const { tenantId } = access.access;
     let period: { month: number; year: number };
     try {
